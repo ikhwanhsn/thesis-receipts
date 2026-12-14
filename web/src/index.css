@@ -1,0 +1,21 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  .dark {
+    --background: 36 8% 5%;
+    --foreground: 40 20% 90%;
+    --card: 36 8% 8%;
+    --primary: 16 100% 54%;
+    --primary-foreground: 36 8% 7%;
+    --muted: 36 6% 14%;
+    --muted-foreground: 36 6% 60%;
+    --destructive: 0 72% 60%;
+    --border: 36 6% 18%;
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+}
