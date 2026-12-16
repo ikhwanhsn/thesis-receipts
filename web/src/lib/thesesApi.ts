@@ -108,10 +108,16 @@ export type ReceiptSummary = {
   mixed: number;
 };
 
+/** Backers Centaur shows for a thesis, by the open position it tracks for them on that asset. */
+export type Stance = { shown: number; total: number; same: number; opposite: number; none: number };
+/** Centaur's own 7-day record for a trader. */
+export type TraderRecord = { winRate: number; calls: number; thin: boolean };
+
 export type AssetData = { asset: NonNullable<AssetRef>; asOfDay: string | null; live: ThesisView[]; ended: ThesisView[] };
 export type AssetExtras = {
   chips: Record<string, Chip>;
   receipts: Record<string, Receipt>;
+  stances?: Record<string, Stance>;
   live: { feed: { id: string; symbol: string } | null; feedError?: boolean; price: LivePrice | null };
 };
 
@@ -120,6 +126,7 @@ export type ThesisDetail = {
   asset: AssetRef;
   levels: Levels | null;
   receipt: Receipt | null;
+  stance?: Stance | null;
   contextNote: { text: string; citations: { title: string; url: string }[] } | null;
   backersTotal: number;
   backers: {
@@ -128,6 +135,8 @@ export type ThesisDetail = {
     weight: number;
     lastVoicedAt: string;
     holding: "long" | "short" | null;
+    heldSince?: string | null;
+    record?: TraderRecord | null;
     reasons: {
       id: number;
       horizon: string;
@@ -149,7 +158,7 @@ export const useLiveDebates = (cls: AssetClass) =>
 export const useLiveChips = (cls: AssetClass, enabled: boolean) =>
   useQuery({
     queryKey: ["theses", "live-levels", cls],
-    queryFn: () => get<{ chips: Record<string, Chip> }>(`/live/levels?class=${cls}`),
+    queryFn: () => get<{ chips: Record<string, Chip>; stances?: Record<string, Stance>; stanceTotal?: { theses: number; backers: number; same: number; opposite: number } }>(`/live/levels?class=${cls}`),
     staleTime: STALE,
     refetchInterval: 120_000,
     enabled,
@@ -160,7 +169,7 @@ export const useVerdicts = () => useQuery({ queryKey: ["theses", "verdicts"], qu
 export const useVerdictReceipts = (enabled: boolean) =>
   useQuery({
     queryKey: ["theses", "verdict-receipts"],
-    queryFn: () => get<{ receipts: Record<string, Receipt>; summary: ReceiptSummary }>("/verdicts/receipts"),
+    queryFn: () => get<{ receipts: Record<string, Receipt>; summary: ReceiptSummary; stances?: Record<string, Stance>; invalidatedHeld?: { theses: number; backers: number; same: number } }>("/verdicts/receipts"),
     staleTime: 5 * 60_000,
     // Receipts not read yet load in the background on the server: ask again until none are left.
     refetchInterval: (q) => (q.state.data?.summary.pending ? 15_000 : false),
@@ -233,6 +242,16 @@ export function safeHref(url: string | null | undefined): string | null {
   } catch {
     return null;
   }
+}
+
+/** Opens X with a draft the reader can edit. Counts only: no thesis text, no trader names. */
+export function shareOnXUrl(t: ThesisView, asset: AssetRef, s: Stance | null | undefined): string {
+  const side = t.side === "short" ? "short" : "long";
+  const argued = `${s?.shown ?? t.backerCount} ${(s?.shown ?? t.backerCount) === 1 ? "trader" : "traders"} argued a ${t.side === "short" ? "bear" : "bull"} thesis on ${asset?.symbol ?? "this asset"}.`;
+  const ended = t.end ? ` It ended: ${VERDICT_LABEL[t.end.reason].toLowerCase()}.` : "";
+  const held = s?.shown ? ` ${s.same} of ${s.shown} ${s.same === 1 ? "has" : "have"} a tracked ${side} today.` : "";
+  const q = new URLSearchParams({ text: `${argued}${ended}${held}`, url: `${window.location.origin}/theses/t/${t.id}` });
+  return `https://x.com/intent/post?${q}`;
 }
 
 export const VERDICT_LABEL: Record<EndReason, string> = {

@@ -1,10 +1,16 @@
 import { Link, useParams } from "react-router-dom";
-import { Card, Pill, Pulse, Quote, ReceiptView, SidePill, ThesesShell, VerdictPill } from "@/components/ThesesUi";
-import { fmtDay, fmtUsd, safeHref, timeAgo, useThesisDetail } from "@/lib/thesesApi";
+import { Card, Pill, Pulse, Quote, ReceiptView, SidePill, StanceView, ThesesShell, VerdictPill } from "@/components/ThesesUi";
+import { fmtDay, fmtUsd, safeHref, shareOnXUrl, timeAgo, useThesisDetail, type ThesisDetail } from "@/lib/thesesApi";
+import { useDocumentMeta } from "@/lib/useDocumentMeta";
 
 export default function ThesisDetailPage() {
   const id = Number(useParams().id);
   const q = useThesisDetail(id);
+  const sym = q.data && "asset" in q.data ? q.data.asset?.symbol : null;
+  useDocumentMeta({
+    title: `${sym ? `${sym} thesis` : "Thesis"} | Thesis Receipts by Syra`,
+    description: "Who argued it, who holds a position on it, and what the price did.",
+  });
 
   if (q.isLoading) {
     return (
@@ -33,7 +39,8 @@ export default function ThesisDetailPage() {
     );
   }
 
-  const { thesis: t, asset, levels, receipt, contextNote, backers, backersTotal } = q.data;
+  const { thesis: t, asset, levels, receipt, contextNote, backers, backersTotal, stance } = q.data;
+  const groups = groupBackers(backers, stance ? t.side : "both");
   return (
     <ThesesShell
       title={t.title || t.statement}
@@ -52,6 +59,28 @@ export default function ThesisDetailPage() {
         </span>
       }
     >
+      {stance?.shown ? (
+        <Card className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold">{t.end?.reason === "invalidated" ? "Invalidated. Who holds it today?" : "Who holds what they argue?"}</h2>
+            <a
+              href={shareOnXUrl(t, asset, stance)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-9 items-center rounded-full bg-foreground px-4 text-sm font-medium text-background hover:opacity-90"
+            >
+              Share on X
+            </a>
+          </div>
+          <StanceView stance={stance} side={t.side} large />
+          {receipt ? <ReceiptView receipt={receipt} /> : null}
+        </Card>
+      ) : receipt ? (
+        <Card>
+          <ReceiptView receipt={receipt} />
+        </Card>
+      ) : null}
+
       <Card className="space-y-2">
         {t.title ? <p className="text-sm">{t.statement}</p> : null}
         <Quote label="Must be true:">{t.mustBeTrue}</Quote>
@@ -64,13 +93,6 @@ export default function ThesisDetailPage() {
           </p>
         ) : null}
       </Card>
-
-      {receipt ? (
-        <Card className="space-y-2">
-          <h2 className="text-sm font-semibold">Price receipt</h2>
-          <ReceiptView receipt={receipt} />
-        </Card>
-      ) : null}
 
       {contextNote ? (
         <Card className="space-y-2">
@@ -92,14 +114,26 @@ export default function ThesisDetailPage() {
         <h2 className="text-lg font-semibold">
           Backers <span className="text-sm text-muted-foreground">({backersTotal})</span>
         </h2>
-        {backers.map((b) => (
+        {groups.map((g) => (
+          <section key={g.title ?? "all"} className="space-y-3">
+            {g.title ? (
+              <h3 className="text-sm font-medium text-muted-foreground">
+                {g.title} ({g.items.length})
+              </h3>
+            ) : null}
+            {g.items.map((b) => (
           <Card key={b.traderId} className="space-y-2">
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="font-medium">{b.traderName}</span>
               <span className="text-xs text-muted-foreground">
-                weight {b.weight.toFixed(2)} · last voiced {timeAgo(b.lastVoicedAt)}
+                last voiced {timeAgo(b.lastVoicedAt)}
               </span>
-              {b.holding ? <Pill tone={b.holding === "long" ? "bull" : "bear"}>holds {b.holding}</Pill> : null}
+              {b.holding ? <Pill tone={b.holding === "long" ? "bull" : "bear"}>holds {b.holding}{b.heldSince ? ` since ${fmtDay(b.heldSince)}` : ""}</Pill> : null}
+              {b.record ? (
+                <span className="text-xs text-muted-foreground" title="Centaur's record for this trader across all assets">
+                  {Math.round(b.record.winRate)}% of {b.record.calls} scored {b.record.calls === 1 ? "call" : "calls"} up after 7 days{b.record.thin ? " (thin record)" : ""}
+                </span>
+              ) : null}
             </div>
             {b.reasons.map((r) => {
               const href = safeHref(r.sourceUrl);
@@ -124,10 +158,25 @@ export default function ThesisDetailPage() {
               );
             })}
           </Card>
+            ))}
+          </section>
         ))}
       </div>
     </ThesesShell>
   );
+}
+
+type Backer = ThesisDetail["backers"][number];
+
+/** Positions first: the people with something at stake, then the other side, then talk only. */
+function groupBackers(backers: Backer[], side: "long" | "short" | "both"): { title: string | null; items: Backer[] }[] {
+  if (side === "both") return [{ title: null, items: backers }];
+  const other = side === "long" ? "short" : "long";
+  return [
+    { title: `Hold ${side}`, items: backers.filter((b) => b.holding === side) },
+    { title: `Argued ${side}, hold ${other}`, items: backers.filter((b) => b.holding === other) },
+    { title: "No tracked position", items: backers.filter((b) => !b.holding) },
+  ].filter((g) => g.items.length);
 }
 
 function Links({ items }: { items: { title: string; url: string }[] }) {

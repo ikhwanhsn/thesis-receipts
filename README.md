@@ -1,18 +1,25 @@
 # Thesis Receipts, by Syra
 
-> Who argued what, and what the price says.
+> They argued it. Do they hold it?
 
-[Centaur](https://centaur.io) turns public traders' posts on X and Telegram into falsifiable bull and bear theses. Thesis Receipts shows those debates live and, when a thesis ends, puts a **price receipt** next to the verdict: the market price at that moment and the range while it was argued, read from a source independent of Centaur.
+[Centaur](https://centaur.io) turns public traders' posts on X and Telegram into falsifiable bull and bear theses. Thesis Receipts checks each one twice:
+
+- **Against the traders:** how many of its backers have an open position on the side they argued, how many are on the other side, and how many have no position Centaur tracks.
+- **Against the price:** when a thesis ends, it gets a **price receipt** from a source independent of Centaur, with the market price at that moment and the range while it was argued.
+
+![A share card: BTC bull thesis, invalidated, 16 of 36 backers are long today](docs/share-card.png)
+
+*A share card from the live site on 16 December 2026.*
 
 **Live:** https://www.syraa.fun/theses (no account, wallet or key needed)
 
 ## Try the live site
 
-1. **Live debates:** open [/theses](https://www.syraa.fun/theses). Each card is one question with its bull and bear side, and what would prove each side wrong. The bar compares Centaur's importance scores.
+1. **Live debates:** open [/theses](https://www.syraa.fun/theses). Each card is one question with its bull and bear side, and what would prove each side wrong. Each dot is one backer: filled if they hold the side they argued, amber if they hold the other side, empty if Centaur tracks no position. Sort by most or least held.
 2. **Distance to a level:** where a backer named a number, a chip shows how far the live price is from it, for example "20.0% below target $60,000". Filter by equities, crypto, commodities or FX.
-3. **Verdicts:** open [/theses/verdicts](https://www.syraa.fun/theses/verdicts). It lists the newest theses that ended in the last 30 days. The summary says how many have a receipt and how many do not.
+3. **Verdicts:** open [/theses/verdicts](https://www.syraa.fun/theses/verdicts). It lists the newest theses that ended in the last 30 days. The summary says how many backers of invalidated theses have a position on that side today. "Invalidated, but held" lists those theses.
 4. **One asset:** open [/theses/asset/NVDA](https://www.syraa.fun/theses/asset/NVDA) for both sides, the live price and the ended theses.
-5. **One thesis:** open any title for the backers, the levels they named, the receipt and links to the source posts.
+5. **One thesis:** open any title for the receipt, then the backers in three groups: those who hold the argued side, those on the other side, and those with no tracked position. Each has Centaur's own 7-day record and a link to the source post. "Share on X" opens a draft you can edit.
 
 ## Run it yourself
 
@@ -35,7 +42,7 @@ Open http://localhost:5173. Theses show at once. Price receipts fill in over the
 
 | Command | Does |
 |---|---|
-| `npm test` | Tests for the level check, market matching, receipts and route guard. No network or key needed. |
+| `npm test` | Tests for the level check, position counts, market matching, receipts and route guard. No network or key needed. |
 | `npm run build` then `npm start` | Type-checks and builds the pages, then serves everything on http://localhost:3000 |
 
 To host it, run `npm start` on any Node host with `CENTAUR_API_KEY` and `SITE_ORIGIN` (your site's address) set. Check first that your Centaur plan allows you to show its data publicly.
@@ -66,7 +73,7 @@ The page says "Receipt disagrees" only when a verdict depends on a level and pri
 ```
 Browser
    |  the app's own pages only
-Server    ---> Centaur API v2        theses, backers, levels   (memory only, 10 min at most)
+Server    ---> Centaur API v2        theses, positions, records (memory only, 10 min at most)
    |
    +-------> Hyperliquid public API  perp prices and candles   (stored: price data only)
 ```
@@ -75,11 +82,12 @@ Server    ---> Centaur API v2        theses, backers, levels   (memory only, 10 
 |---|---|
 | `GET /theses` (live) | Live debates, grouped by Centaur's debate id |
 | `GET /theses?state=ended` | Verdicts |
-| `GET /theses/{id}` | Backers, reasons, numeric levels, source links |
-| `GET /messages?ids=` | Source post text and link, on the thesis page |
+| `GET /theses/{id}` | Backers, **their open positions** (`holding`), reasons, numeric levels |
+| `GET /traders/stats` | **Each backer's 7-day record**, with the number of scored calls |
+| `GET /messages?ids=` | Links to the source posts |
 | `GET /assets` and `GET /assets/{id}/theses` | Asset names and asset pages |
 
-This repo is the Thesis Receipts part of [Syra](https://www.syraa.fun) as a standalone app. The thesis, price and level-check code is the same as on the live site. Two things differ: the live site stores price receipts in MongoDB instead of a file, and its pages sit inside Syra's dashboard.
+This repo is the Thesis Receipts part of [Syra](https://www.syraa.fun) as a standalone app. The thesis, price and level-check code is the same as on the live site. Three things differ on the live site: it stores price receipts in MongoDB instead of a file, its pages sit inside Syra's dashboard, and it draws the preview card that appears when a thesis link is shared.
 
 ## Data use
 
@@ -96,7 +104,8 @@ This repo is the Thesis Receipts part of [Syra](https://www.syraa.fun) as a stan
 - Few traders name a number. Most receipts are a price and a range, not a level check.
 - The ended list covers 30 days and at most the newest 50 theses.
 - After new theses end, their first receipts can take a few minutes to load.
-- No returns or win rates are shown. A thesis is not a trade and has no return.
+- **"No tracked position" does not mean the trader holds nothing.** Centaur reads positions from public posts. A position may also come from another thesis on the same asset.
+- A trader's record is Centaur's figure across all their calls, not for this thesis. Under 10 scored calls it is marked as thin. This app computes no returns: a thesis is not a trade.
 
 Data: Centaur (centaur.io). Prices: Hyperliquid perp markets via Syra. Not financial advice.
 

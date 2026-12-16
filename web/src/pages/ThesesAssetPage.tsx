@@ -1,11 +1,17 @@
 import { Link, useParams } from "react-router-dom";
-import { Card, DistanceChip, Pill, Pulse, Quote, ReceiptView, SidePill, ThesesShell, VerdictPill } from "@/components/ThesesUi";
+import { Card, DistanceChip, Pill, Pulse, Quote, ReceiptView, SidePill, StanceView, ThesesShell, VerdictPill } from "@/components/ThesesUi";
 import { fmtDay, fmtUsd, fmtUtc, useAssetExtras, useAssetTheses, type AssetExtras, type ThesisView } from "@/lib/thesesApi";
+import { useDocumentMeta } from "@/lib/useDocumentMeta";
 
 export default function ThesesAssetPage() {
   const symbol = decodeURIComponent(useParams().symbol ?? "").slice(0, 20);
   const q = useAssetTheses(symbol);
   const x = useAssetExtras(symbol, q.isSuccess);
+  const sym = symbol.toUpperCase();
+  useDocumentMeta({
+    title: `${sym} bull vs bear theses | Thesis Receipts by Syra`,
+    description: `Who argues for and against ${sym}, who holds a position, and what the price did.`,
+  });
 
   if (q.isLoading) {
     return (
@@ -70,6 +76,7 @@ export default function ThesesAssetPage() {
               <Link to={`/theses/t/${t.id}`} className="block text-sm font-medium hover:underline">
                 {t.title || t.statement}
               </Link>
+              <StanceView stance={x.data?.stances?.[t.id]} side={t.side} loading={x.isLoading} />
               <ReceiptView receipt={x.data?.receipts[t.id]} loading={x.isLoading} />
             </Card>
           ))
@@ -125,6 +132,7 @@ function ThesisCard({ t, extras, loading }: { t: ThesisView; extras?: AssetExtra
       </Link>
       <Quote label="Must be true:">{t.mustBeTrue}</Quote>
       <Quote label="Wrong if:">{t.wrongIf}</Quote>
+      <StanceView stance={extras?.stances?.[t.id]} side={t.side} loading={loading} />
       <DistanceChip chip={extras?.chips[t.id]} loading={loading} />
     </Card>
   );

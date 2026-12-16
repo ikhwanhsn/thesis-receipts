@@ -16,7 +16,7 @@ import {
 import { pickMarket } from "./marketMap.js";
 import { CentaurError, __resetCentaurForTest, centaur, centaurGet } from "./centaurClient.js";
 import { __setHyperliquidPostForTest, livePrices, priceAt, resolveFeed } from "./hyperliquidReceipts.js";
-import { comparableLevels, endReceipt, levelOfRecord } from "./service.js";
+import { comparableLevels, endReceipt, levelOfRecord, stanceOf } from "./service.js";
 import { createThesesRouter, requireOwnOrigin } from "./routes.js";
 import { z } from "zod";
 
@@ -287,5 +287,14 @@ describe("theses router guard", () => {
   test("bad symbol and id are 404, not upstream calls", async () => {
     assert.equal((await get("/theses/asset/%3Cscript%3E", { origin: "https://app.example" })).status, 404);
     assert.equal((await get("/theses/t/abc", { origin: "https://app.example" })).status, 404);
+  });
+});
+
+describe("who holds what they argue", () => {
+  const backer = (direction) => ({ holding: direction ? { direction, openedAt: "2026-12-01T00:00:00.000Z" } : null });
+
+  test("counts same side, other side and no tracked position", () => {
+    assert.deepEqual(stanceOf("short", { total: 6, items: [backer("short"), backer("long"), backer(null), backer(null)] }), { shown: 4, total: 6, same: 1, opposite: 1, none: 2 });
+    assert.deepEqual(stanceOf("long", null), { shown: 0, total: 0, same: 0, opposite: 0, none: 0 });
   });
 });

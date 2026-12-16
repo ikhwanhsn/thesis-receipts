@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { NavLink } from "react-router-dom";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { NavLink, useNavigate } from "react-router-dom";
 import {
   VERDICT_LABEL,
   fmtPct,
@@ -9,6 +9,7 @@ import {
   type Distance,
   type EndReason,
   type Receipt,
+  type Stance,
 } from "@/lib/thesesApi";
 import { cn } from "@/lib/cn";
 
@@ -79,6 +80,43 @@ export function Quote({ label, children }: { label?: string; children: string | 
   );
 }
 
+/* ---------------- stance ---------------- */
+
+/** Who holds the side they argued. One dot per backer, so 2 of 4 never looks as solid as 20 of 40. */
+export function StanceView({ stance, side, loading, large }: { stance: Stance | null | undefined; side: "long" | "short" | "both"; loading?: boolean; large?: boolean }) {
+  if (loading) return <Pulse className="h-8 w-full" />;
+  if (!stance?.shown || side === "both") return null;
+  const other = side === "long" ? "short" : "long";
+  const on = side === "long" ? "bg-emerald-500" : "bg-red-500";
+  return (
+    <div className="space-y-1.5" title="Open positions Centaur tracks from public posts. No tracked position does not mean the trader holds nothing.">
+      <div className={cn("flex flex-wrap", large ? "gap-1.5" : "gap-1")} aria-hidden>
+        {Array.from({ length: stance.shown }, (_, i) => (
+          <span
+            key={i}
+            className={cn(
+              "rounded-full",
+              large ? "h-3.5 w-3.5" : "h-2 w-2",
+              i < stance.same ? on : i < stance.same + stance.opposite ? "bg-amber-500" : "border border-muted-foreground/50",
+            )}
+          />
+        ))}
+      </div>
+      <p className={cn(large ? "text-sm" : "text-xs", "text-muted-foreground")}>
+        <span className="font-semibold text-foreground">
+          {stance.same} of {stance.shown} {stance.same === 1 ? "holds" : "hold"} {side}
+        </span>
+        {stance.opposite ? (
+          <span className="text-amber-700 dark:text-amber-400">
+            {" "}· {stance.opposite} {stance.opposite === 1 ? "holds" : "hold"} {other}
+          </span>
+        ) : null}
+        {stance.none ? ` · ${stance.none} no tracked position` : ""}
+      </p>
+    </div>
+  );
+}
+
 /* ---------------- distance chip ---------------- */
 
 function DistanceLine({ label, level, d }: { label: string; level: number; d: Distance | null }) {
@@ -120,7 +158,7 @@ const AGREEMENT = {
   agrees: { tone: "bull", text: "Price agrees" },
   disagrees: { tone: "bear", text: "Receipt disagrees" },
   mixed: { tone: "receipt", text: "Mixed" },
-  unverifiable: { tone: "muted", text: "Level not checkable" },
+  unverifiable: { tone: "muted", text: "Not enough price data to judge" },
 } as const;
 
 function levelLine(label: string, c: NonNullable<Extract<Receipt, { state: "ok" }>["levels"]>["wrongIf"], hitWord: string) {
@@ -179,6 +217,31 @@ const TABS = [
   { to: "/theses/verdicts", label: "Verdicts", end: false },
 ];
 
+function AssetSearch() {
+  const navigate = useNavigate();
+  const [value, setValue] = useState("");
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const s = value.trim().replace(/^\$/, "").toUpperCase();
+    if (s) navigate(`/theses/asset/${encodeURIComponent(s)}`);
+  };
+  return (
+    <form onSubmit={submit} className="flex gap-2 sm:ml-auto" role="search">
+      <input
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        maxLength={20}
+        aria-label="Ticker"
+        placeholder="Ticker, e.g. NVDA"
+        className="h-8 w-40 rounded-full border border-border/60 bg-background/60 px-3 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      />
+      <button type="submit" className="h-8 rounded-full border border-border/60 px-3 text-xs font-medium hover:bg-muted/50">
+        Check
+      </button>
+    </form>
+  );
+}
+
 export function ThesesShell({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
   return (
     <div className="relative flex min-h-screen flex-col">
@@ -190,6 +253,7 @@ export function ThesesShell({ title, subtitle, children }: { title: string; subt
             </div>
             <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
             {subtitle ? <div className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{subtitle}</div> : null}
+            <div className="flex flex-wrap items-center gap-2">
             <nav className="flex gap-2" aria-label="Thesis Receipts">
               {TABS.map((t) => (
                 <NavLink
@@ -207,8 +271,13 @@ export function ThesesShell({ title, subtitle, children }: { title: string; subt
                 </NavLink>
               ))}
             </nav>
+              <AssetSearch />
+            </div>
           </header>
           {children}
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Theses, positions and trader records: Centaur. Prices: Hyperliquid perp markets. Not financial advice. A thesis is not a trade and has no return.
+          </p>
           <DataUse />
         </div>
       </div>
@@ -229,6 +298,11 @@ export function DataUse() {
           market prices, not an oracle: for stocks and indices they can differ from the exchange price. Assets without a Hyperliquid market get no receipt.
         </p>
         <p>
+          &quot;Holds&quot; means Centaur tracks an open position for that trader on that asset, read from their public posts. It may come from another
+          thesis, and traders can hold things they never posted. Theses on an asset Centaur tracks no positions for, such as a broad theme, show no dots and are not counted. A trader&apos;s record is Centaur&apos;s own figure: the share of their scored calls
+          that were up 7 days later, across all assets. Syra computes no returns.
+        </p>
+        <p>
           When a backer named a numeric level, the receipt checks whether price crossed it: intrabar touch, or a daily/weekly close if the trader set
           that rule. Long: wrong-if below, target above; short is the reverse. &quot;Receipt disagrees&quot; appears only when a verdict needs a level
           and price says otherwise. Faded theses are not judged. A level price had already passed when the window opened is not counted, and a market
@@ -239,7 +313,6 @@ export function DataUse() {
           to Hyperliquid or any LLM. Syra stores only price data (market, time, price, candles). Hyperliquid receives a market name and timestamps.
           Thesis and post text is shown as plain text; source posts are links.
         </p>
-        <p>Data: Centaur (centaur.io). Prices: Hyperliquid perp markets via Syra. Research view of public arguments. Not financial advice. A thesis is not a trade and has no return.</p>
       </div>
     </details>
   );

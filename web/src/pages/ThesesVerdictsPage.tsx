@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/Button";
-import { Card, Pill, Pulse, Quote, ReceiptView, SidePill, ThesesShell, VerdictPill } from "@/components/ThesesUi";
+import { Card, Pill, Pulse, Quote, ReceiptView, SidePill, StanceView, ThesesShell, VerdictPill } from "@/components/ThesesUi";
 import { fmtDay, safeHref, useVerdictReceipts, useVerdicts, type ReceiptSummary } from "@/lib/thesesApi";
+import { useDocumentMeta } from "@/lib/useDocumentMeta";
 
-type Filter = "all" | "played" | "invalidated" | "faded" | "disagrees";
+type Filter = "all" | "played" | "invalidated" | "faded" | "held" | "disagrees";
 
 export default function ThesesVerdictsPage() {
   const [filter, setFilter] = useState<Filter>("all");
@@ -18,16 +19,30 @@ export default function ThesesVerdictsPage() {
     if (filter === "played") return reason === "played_out" || reason === "target_hit";
     if (filter === "faded") return reason === "expired";
     if (filter === "invalidated") return reason === "invalidated";
+    if (filter === "held") return reason === "invalidated" && (r.data?.stances?.[t.id]?.same ?? 0) > 0;
     const rec = receipts?.[t.id];
     return rec?.state === "ok" && rec.levels?.agreement === "disagrees";
   });
 
+  const held = r.data?.invalidatedHeld;
+  useDocumentMeta({
+    title: "Verdicts with price receipts | Thesis Receipts by Syra",
+    description: "Trader theses that ended, the price when they ended, and how many backers have a position today.",
+  });
+
   return (
     <ThesesShell
-      title="Verdicts, with price receipts"
+      title="The argument ended. Did they leave?"
       subtitle="Centaur ends a thesis as played out, invalidated or faded. Where the asset trades on Hyperliquid, Syra adds a price receipt: the perp price when it ended and the range while it was argued."
     >
       <Card className="space-y-2 text-sm">
+        {held?.backers ? (
+          <p className="pb-1 text-base">
+            <span className="font-mono text-2xl font-semibold tabular-nums">{held.same}</span> of{" "}
+            <span className="font-mono text-2xl font-semibold tabular-nums">{held.backers}</span> backings of invalidated theses have a tracked position on
+            that side today.
+          </p>
+        ) : null}
         {q.data ? (
           <p>
             <span className="font-semibold">{q.data.total}</span> theses ended in the last {q.data.windowDays} days
@@ -49,10 +64,11 @@ export default function ThesesVerdictsPage() {
             ["played", "Played out"],
             ["invalidated", "Invalidated"],
             ["faded", "Faded"],
+            ["held", "Invalidated, but held"],
             ["disagrees", "Receipt disagrees"],
           ] as const
         ).map(([k, label]) => (
-          <Button key={k} variant={filter === k ? "default" : "outline"} onClick={() => setFilter(k)}>
+          <Button key={k} type="button" variant={filter === k ? "default" : "outline"} onClick={() => setFilter(k)}>
             {label}
           </Button>
         ))}
@@ -74,7 +90,7 @@ export default function ThesesVerdictsPage() {
         </Card>
       ) : items.length === 0 ? (
         <Card className="text-center text-sm text-muted-foreground">
-          {filter === "disagrees" && !r.data ? "Receipts are still loading." : "Nothing for this filter in the last 30 days."}
+          {(filter === "disagrees" || filter === "held") && !r.data ? "Receipts are still loading." : "Nothing for this filter in the last 30 days."}
         </Card>
       ) : (
         <ol className="space-y-3">
@@ -98,6 +114,7 @@ export default function ThesesVerdictsPage() {
                   {t.title || t.statement}
                 </Link>
                 <Quote label="Wrong if:">{t.wrongIf}</Quote>
+                <StanceView stance={r.data?.stances?.[t.id]} side={t.side} loading={r.isLoading} />
                 <ReceiptView receipt={receipts?.[t.id]} loading={r.isLoading || (!r.data && q.isSuccess && !r.isError)} />
                 {t.end?.citations.length ? (
                   <p className="flex flex-wrap gap-x-3 text-[11px] text-muted-foreground">

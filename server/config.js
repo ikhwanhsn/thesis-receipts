@@ -45,6 +45,9 @@ export const THESIS_RECEIPTS = Object.freeze({
   /** A named level more than this many times away from price is in other units (won, pre-split): not compared. */
   maxLevelRatio: 5,
 
+  /** Under this many scored calls a backer's record is shown as thin. */
+  thinRecord: 10,
+
   /** Per-IP limit on /theses/* on top of the global free-route limiter. */
   rateLimitPerMin: 40,
   /** Browser origins allowed to read /api/theses/* (Centaur data is for this app's own pages only). */

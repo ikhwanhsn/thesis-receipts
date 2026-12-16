@@ -53,7 +53,7 @@ const Backer = z.object({
   traderName: z.string(),
   weight: z.number(),
   lastVoicedAt: iso,
-  holding: z.object({ direction: z.enum(["long", "short"]) }).nullable(),
+  holding: z.object({ direction: z.enum(["long", "short"]), openedAt: iso }).nullable(),
   reasons: z.array(Reason),
 });
 
@@ -79,6 +79,18 @@ const Schemas = {
     contextNote: z.object({ text: z.string(), citations: z.array(Citation) }).optional(),
   }),
   assets: z.object({ results: z.array(Asset), meta: ListMeta }),
+  traderStats: z.object({
+    results: z.array(
+      z.object({
+        traderId: z.number().int(),
+        summary: z.object({
+          timeBasedPerformances: z.object({
+            "7D": z.object({ winRatePercentage: z.number().nullable(), positionsCount: z.number().int() }).nullish(),
+          }),
+        }),
+      }),
+    ),
+  }),
   messages: z.object({
     results: z.array(
       z.object({ id: z.string(), source: z.object({ preview: z.object({ url: z.string().nullable() }) }) }),
@@ -238,5 +250,8 @@ export const centaur = {
     return centaurGet("/assets", { assetIds: uniq, limit: Math.min(200, Math.max(20, uniq.length)) }, Schemas.assets, opts);
   },
   searchAssets: (q, opts) => centaurGet("/assets", { search: q, limit: 20 }, Schemas.assets, opts),
+  /** Centaur's own track record per trader (default window), up to 50 at a time. */
+  traderStats: (ids, opts) =>
+    centaurGet("/traders/stats", { traderIds: [...new Set(ids)].sort((a, b) => a - b) }, Schemas.traderStats, { ttlMs: CFG.centaurDetailTtlMs, ...opts }),
   messages: (ids, opts) => centaurGet("/messages", { ids, limit: Math.min(200, ids.length) }, Schemas.messages, opts),
 };

@@ -82,6 +82,38 @@ export function comparableLevels(levels, price) {
   return wrongIf == null && target == null ? null : { ...levels, wrongIf, target };
 }
 
+/**
+ * Do the backers hold what they argue? Counts Centaur's tracked open position on the asset for each
+ * backer it lists. No tracked position does not mean they hold nothing: Centaur reads public posts only.
+ */
+export function stanceOf(side, backers) {
+  const items = backers?.items ?? [];
+  const held = items.filter((b) => b.holding);
+  const same = held.filter((b) => b.holding.direction === side).length;
+  return { shown: items.length, total: backers?.total ?? 0, same, opposite: held.length - same, none: items.length - held.length };
+}
+
+/** Same 10 min cached read as the levels. null = paused or unreadable. */
+async function stanceFor(t) {
+  if (t.side === "both" || callsLastHour() >= CFG.centaurDetailStopAt) return null;
+  try {
+    return stanceOf(t.side, (await centaur.detail(t.id)).backers);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Counts for many theses. Pass `assets` to skip theses on an asset Centaur does not serve (a theme such as
+ * "AI equities"): it tracks no positions there, so an empty count would say nothing about the backers.
+ */
+async function stancesFor(theses, assets = null) {
+  const rows = await mapLimit(assets ? theses.filter((t) => assets.has(t.assetId)) : theses, 8, async (t) => [t.id, await stanceFor(t)]);
+  const ok = rows.filter(([, s]) => s);
+  const sum = (k) => ok.reduce((n, [, s]) => n + s[k], 0);
+  return { byId: Object.fromEntries(ok), total: { theses: ok.length, backers: sum("shown"), same: sum("same"), opposite: sum("opposite") } };
+}
+
 /** null = no level named; "paused" = staying under Centaur's hourly limit. */
 async function levelsFor(thesisId) {
   if (callsLastHour() >= CFG.centaurDetailStopAt) return "paused";
@@ -270,7 +302,10 @@ async function distanceChips(items) {
 export async function buildLiveLevels(assetClass) {
   const { assets, debates } = await liveDebatesRaw(assetClass);
   const leaders = debates.flatMap((d) => [lead(d.bulls), lead(d.bears)]).filter(Boolean);
-  return { chips: await distanceChips(leaders.map((t) => ({ id: t.id, side: t.side, asset: assets.get(t.assetId) ?? null }))) };
+  // Chips first: they fill the cache the stances then read from.
+  const chips = await distanceChips(leaders.map((t) => ({ id: t.id, side: t.side, asset: assets.get(t.assetId) ?? null })));
+  const { byId, total } = await stancesFor(leaders, assets);
+  return { chips, stances: byId, stanceTotal: total };
 }
 
 export async function buildVerdicts() {
@@ -337,7 +372,12 @@ async function receiptsFor(theses, assets) {
 export async function buildVerdictReceipts() {
   const { theses } = await centaur.ended();
   const assets = await assetMap(theses.map((t) => t.assetId));
-  return receiptsFor(theses, assets);
+  const r = await receiptsFor(theses, assets);
+  const { byId } = await stancesFor(theses, assets);
+  // The argument was proven wrong: how many of its backers hold that side today?
+  const invalidated = theses.filter((t) => t.end?.reason === "invalidated" && byId[t.id]).map((t) => byId[t.id]);
+  const sum = (k) => invalidated.reduce((n, s) => n + s[k], 0);
+  return { ...r, stances: byId, invalidatedHeld: { theses: invalidated.length, backers: sum("shown"), same: sum("same") } };
 }
 
 async function findAsset(symbol) {
@@ -373,7 +413,8 @@ export async function buildAssetExtras(symbol) {
   let price = null;
   if (feed) price = (await livePrices([feed])).get(feed.id) ?? null;
   // undefined = lookup failed (retry later); null = Hyperliquid has no market for this asset.
-  return { chips, receipts: rec.receipts, live: { feed: feed ?? null, feedError: feed === undefined, price } };
+  const { byId } = await stancesFor([...top("long"), ...top("short"), ...ended.theses]);
+  return { chips, receipts: rec.receipts, stances: byId, live: { feed: feed ?? null, feedError: feed === undefined, price } };
 }
 
 export async function buildThesis(id) {
@@ -385,16 +426,25 @@ export async function buildThesis(id) {
   const backers = d.backers?.items ?? [];
   const levels = levelOfRecord(backers);
   const messageIds = [...new Set(backers.flatMap((b) => b.reasons.map((r) => r.source?.messageId)).filter(Boolean))].slice(0, 50);
-  const [receipt, msgs] = await Promise.all([
+  const [receipt, msgs, stats] = await Promise.all([
     t.end ? within(endReceipt({ asset, side: t.side, end: t.end, firstVoicedAt: t.firstVoicedAt, levels }), CFG.receiptWaitMs) : null,
     messageIds.length ? centaur.messages(messageIds).catch(() => null) : null,
+    backers.length ? centaur.traderStats(backers.map((b) => b.traderId)).catch(() => null) : null,
   ]);
+  const recordById = new Map((stats?.results ?? []).map((s) => [s.traderId, s.summary.timeBasedPerformances["7D"]]));
+  const recordOf = (traderId) => {
+    const r = recordById.get(traderId);
+    return r?.positionsCount && r.winRatePercentage != null
+      ? { winRate: r.winRatePercentage, calls: r.positionsCount, thin: r.positionsCount < CFG.thinRecord }
+      : null;
+  };
   const urlById = new Map((msgs?.results ?? []).map((m) => [m.id, m.source.preview.url]));
   return {
     thesis: thesisView(t),
     asset: assetView(asset),
     levels,
     receipt,
+    stance: t.side === "both" || !asset ? null : stanceOf(t.side, d.backers),
     contextNote: d.contextNote ? { text: d.contextNote.text, citations: d.contextNote.citations.slice(0, 5).map((c) => ({ title: c.title, url: c.url })) } : null,
     backersTotal: d.backers?.total ?? 0,
     backers: backers.map((b) => ({
@@ -403,6 +453,8 @@ export async function buildThesis(id) {
       weight: b.weight,
       lastVoicedAt: b.lastVoicedAt,
       holding: b.holding?.direction ?? null,
+      heldSince: b.holding?.openedAt ?? null,
+      record: recordOf(b.traderId),
       reasons: b.reasons.map((r) => ({
         id: r.id,
         horizon: r.horizon,
